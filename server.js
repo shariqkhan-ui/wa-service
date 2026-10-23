@@ -20,6 +20,24 @@ let sock = null
 let qrCodeData = null  // latest QR as base64 PNG
 let isConnected = false
 
+// Only ever one socket, and only ever one pending reconnect.
+//
+// Every 'close' used to schedule its own startSock(), and /logout scheduled
+// another. Each new socket invalidated the previous one's session — WhatsApp
+// allows a single active connection per linked device — so the service flapped
+// between connected and disconnected and never settled. The duplicated log
+// lines were two sockets narrating the same events.
+let starting = false
+let reconnectTimer = null
+
+function scheduleReconnect(ms) {
+  if (reconnectTimer) return
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null
+    startSock().catch((e) => console.error('reconnect failed:', e.message))
+  }, ms)
+}
+
 // ── Auth middleware ──────────────────────────────────────────────────────────
 function requireApiKey(req, res, next) {
   const key = req.headers['x-api-key']
@@ -29,6 +47,18 @@ function requireApiKey(req, res, next) {
 
 // ── Start WhatsApp connection ────────────────────────────────────────────────
 async function startSock() {
+  if (starting) return
+  starting = true
+
+  // Tear the old socket down first, or its listeners keep firing and it keeps
+  // competing for the same session.
+  if (sock) {
+    try { sock.ev.removeAllListeners() } catch (e) { /* already gone */ }
+    try { sock.end() } catch (e) { /* already closed */ }
+    sock = null
+  }
+
+  try {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR)
   const { version } = await fetchLatestBaileysVersion()
 
@@ -47,7 +77,7 @@ async function startSock() {
 
     if (qr) {
       console.log('QR code generated — scan at /qr')
-      qrCodeData = await QRCode.toDataURL(qr)
+      qrCodeData = await QRCode.toDataURL(qr, { width: 600, margin: 4 })
       isConnected = false
     }
 
@@ -75,9 +105,12 @@ async function startSock() {
           console.error('Failed to clear session:', e)
         }
       }
-      setTimeout(startSock, 3000)
+      scheduleReconnect(3000)
     }
   })
+  } finally {
+    starting = false
+  }
 }
 
 // ── Routes ───────────────────────────────────────────────────────────────────
@@ -100,10 +133,10 @@ app.get('/qr', (req, res) => {
     <html>
       <head>
         <title>WhatsApp QR</title>
-        <meta http-equiv="refresh" content="30">
+        <meta http-equiv="refresh" content="5">
         <style>
           body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f0fdf4; }
-          img { width: 300px; height: 300px; border: 4px solid #16a34a; border-radius: 12px; }
+          img { width: 420px; height: 420px; max-width: 90vw; image-rendering: pixelated; background: #fff; border: 4px solid #16a34a; border-radius: 12px; }
           h2 { color: #15803d; }
           p { color: #6b7280; font-size: 14px; }
         </style>
@@ -112,7 +145,7 @@ app.get('/qr', (req, res) => {
         <h2>Scan with WhatsApp (9289448810)</h2>
         <img src="${qrCodeData}" />
         <p>Open WhatsApp → Linked Devices → Link a Device → Scan</p>
-        <p>Page auto-refreshes every 30s</p>
+        <p>Page auto-refreshes every 5s (WhatsApp rotates the QR every ~20s)</p>
       </body>
     </html>
   `)
@@ -157,7 +190,7 @@ app.post('/logout', requireApiKey, async (req, res) => {
     } catch (e) {
       console.error('Session wipe failed:', e)
     }
-    setTimeout(startSock, 1500)
+    scheduleReconnect(1500)
     res.json({ success: true, message: 'Logged out. Visit /qr to scan a new number.' })
   } catch (err) {
     res.status(500).json({ error: 'Logout failed', detail: String(err) })

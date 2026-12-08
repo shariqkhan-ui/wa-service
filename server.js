@@ -19,6 +19,7 @@ fs.mkdirSync(SESSION_DIR, { recursive: true })
 let sock = null
 let qrCodeData = null  // latest QR as base64 PNG
 let isConnected = false
+let lastClose = null  // why the last socket closed, for /health
 
 // Only ever one socket, and only ever one pending reconnect.
 //
@@ -61,6 +62,7 @@ async function startSock() {
   try {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR)
   const { version } = await fetchLatestBaileysVersion()
+  console.log('Starting socket, WA web version:', version.join('.'))
 
   sock = makeWASocket({
     version,
@@ -94,7 +96,10 @@ async function startSock() {
       const loggedOut = lastDisconnect?.error instanceof Boom &&
         lastDisconnect.error.output?.statusCode === DisconnectReason.loggedOut
 
-      console.log('WhatsApp disconnected. loggedOut:', loggedOut)
+      const code = lastDisconnect?.error?.output?.statusCode
+      const reason = lastDisconnect?.error?.message
+      lastClose = { code: code ?? null, reason: reason ?? null, at: new Date().toISOString() }
+      console.log('WhatsApp disconnected. code:', code, 'reason:', reason, 'loggedOut:', loggedOut)
       if (loggedOut) {
         // Wipe session so a fresh QR is generated for a new number
         try {
@@ -117,7 +122,7 @@ async function startSock() {
 
 // Health check (no auth)
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok', connected: isConnected, hasQr: !!qrCodeData })
+  res.json({ status: 'ok', connected: isConnected, hasQr: !!qrCodeData, lastClose })
 })
 
 // QR code page — open this URL in browser to scan

@@ -1,10 +1,9 @@
-const express = require('express')
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys')
-const { Boom } = require('@hapi/boom')
-const pino = require('pino')
-const QRCode = require('qrcode')
-const fs = require('fs')
-const path = require('path')
+import express from 'express'
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } from '@whiskeysockets/baileys'
+import { Boom } from '@hapi/boom'
+import pino from 'pino'
+import QRCode from 'qrcode'
+import fs from 'fs'
 
 const app = express()
 app.use(express.json())
@@ -68,7 +67,6 @@ async function startSock() {
     version,
     auth: state,
     logger: pino({ level: 'silent' }),
-    printQRInTerminal: true,
     browser: ['PNM Dashboard', 'Chrome', '1.0.0'],
   })
 

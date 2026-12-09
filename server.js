@@ -147,7 +147,7 @@ app.get('/qr', (req, res) => {
         </style>
       </head>
       <body>
-        <h2>Scan with WhatsApp (9289448810)</h2>
+        <h2>Scan with WhatsApp (9289448807)</h2>
         <img src="${qrCodeData}" />
         <p>Open WhatsApp → Linked Devices → Link a Device → Scan</p>
         <p>Page auto-refreshes every 5s (WhatsApp rotates the QR every ~20s)</p>
